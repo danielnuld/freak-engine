@@ -1,0 +1,258 @@
+; skin.vsm: the VU1 microprogram for skinned meshes. Two entries, each run once per batch by MSCNT:
+;   0  body: colour, light and outline, sent in a single packet
+;   4  shadow
+;
+; Data memory
+;   0..59   bones, 4 columns each        60..63  view projection
+;   64      scale                        65      centre, and 32768 (the ADC bit)
+;   66      upper limits, and 64         67      light, and outline width
+;
+; A batch (at TOP): 4 GIF tags (colour, light, outline, shadow) and 4 rows per vertex:
+;   position + winding, normal + weight, (u v light -), (bone a, bone b)
+; The results are written after the batch: body and light share their positions.
+;
+; The turn of each projected triangle sets the ADC bit of its last vertex: the colour only paints front faces and the
+; outline only back ones. A vertex out of the guard band sets it for every pass.
+;
+; body:   VI02 input  VI03 colour  VI04 light  VI05 outline  VI06 vertices left  VI09 packet
+;         VF21 position  VF22 normal  VF25/VF27 on screen  VF23/VF26 outline  VF28..VF30 previous points
+; shadow: the same with a single output in VI03
+.vu
+.align 4
+  NOP[E]                                       NOP
+  NOP                                          NOP
+  NOP                                          b body
+  NOP                                          NOP
+  NOP[E]                                       NOP
+  NOP                                          NOP
+  NOP                                          b shadow
+  NOP                                          NOP
+body:
+  NOP                                          xtop VI01
+  NOP                                          lq VF01,60(VI00)
+  NOP                                          lq VF02,61(VI00)
+  NOP                                          lq VF03,62(VI00)
+  NOP                                          lq VF04,63(VI00)
+  NOP                                          lq VF05,64(VI00)
+  NOP                                          lq VF06,65(VI00)
+  NOP                                          lq VF07,66(VI00)
+  NOP                                          lq VF08,67(VI00)
+  NOP                                          ilw.x VI06,0(VI01)
+  NOP                                          lq VF10,0(VI01)
+  NOP                                          lq VF11,1(VI01)
+  NOP                                          lq VF12,2(VI01)
+  NOP                                          iaddiu VI02,VI01,4
+  NOP                                          iadd VI07,VI06,VI06
+  NOP                                          iadd VI08,VI07,VI07
+  NOP                                          iadd VI03,VI02,VI08
+  NOP                                          iadd VI04,VI03,VI07
+  NOP                                          iaddiu VI04,VI04,1
+  NOP                                          iadd VI05,VI04,VI07
+  NOP                                          iaddiu VI05,VI05,1
+  NOP                                          iadd VI09,VI03,VI00
+  NOP                                          sqi VF10,(VI03++)
+  sub.xyzw VF28,VF00,VF00                      sqi VF11,(VI04++)
+  sub.xyzw VF30,VF00,VF00                      sqi VF12,(VI05++)
+  NOP                                          fcset 0
+body_vertex:
+  NOP                                          lq VF10,0(VI02)
+  NOP                                          lq VF11,1(VI02)
+  NOP                                          lq VF12,2(VI02)
+  NOP                                          ilw.x VI10,3(VI02)
+  itof12.xyzw VF10,VF10                        ilw.y VI11,3(VI02)
+  itof12.xyzw VF11,VF11                        iaddiu VI02,VI02,4
+  itof12.xyzw VF12,VF12                        lq VF13,0(VI10)
+  NOP                                          lq VF14,1(VI10)
+  NOP                                          lq VF15,2(VI10)
+  mulax.xyz ACC,VF13,VF10x                     lq VF16,3(VI10)
+  madday.xyz ACC,VF14,VF10y                    lq VF17,0(VI11)
+  maddaz.xyz ACC,VF15,VF10z                    lq VF18,1(VI11)
+  maddw.xyz VF21,VF16,VF00w                    lq VF19,2(VI11)
+  mulax.xyz ACC,VF13,VF11x                     lq VF20,3(VI11)
+  madday.xyz ACC,VF14,VF11y                    NOP
+  maddz.xyz VF22,VF15,VF11z                    NOP
+  mulax.xyz ACC,VF17,VF10x                     NOP
+  madday.xyz ACC,VF18,VF10y                    NOP
+  maddaz.xyz ACC,VF19,VF10z                    NOP
+  maddw.xyz VF23,VF20,VF00w                    NOP
+  mulax.xyz ACC,VF17,VF11x                     NOP
+  madday.xyz ACC,VF18,VF11y                    NOP
+  maddz.xyz VF24,VF19,VF11z                    NOP
+  sub.xyz VF23,VF23,VF21                       NOP
+  mulw.w VF12,VF12,VF07w                       NOP
+  mulaw.xyz ACC,VF22,VF00w                     NOP
+  sub.xyz VF24,VF24,VF22                       NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  maddw.xyz VF22,VF24,VF11w                    NOP
+  mulaw.xyz ACC,VF21,VF00w                     NOP
+  maddw.xyz VF21,VF23,VF11w                    NOP
+  NOP                                          NOP
+  mul.xyz VF24,VF22,VF08                       NOP
+  NOP                                          NOP
+  mulaw.xyz ACC,VF21,VF00w                     NOP
+  maddw.xyz VF23,VF22,VF08w                    NOP
+  addy.x VF24,VF24,VF24y                       NOP
+  mulax.xyzw ACC,VF01,VF21x                    NOP
+  madday.xyzw ACC,VF02,VF21y                   NOP
+  maddaz.xyzw ACC,VF03,VF21z                   NOP
+  maddw.xyzw VF25,VF04,VF00w                   NOP
+  addz.x VF24,VF24,VF24z                       NOP
+  mulax.xyzw ACC,VF01,VF23x                    NOP
+  madday.xyzw ACC,VF02,VF23y                   NOP
+  clipw.xyz VF25xyz,VF25w                      div Q,VF00w,VF25w
+  maddaz.xyzw ACC,VF03,VF23z                   NOP
+  maddw.xyzw VF26,VF04,VF00w                   NOP
+  addw.z VF25,VF00,VF00w                       NOP
+  addz.x VF31,VF24,VF12z                       NOP
+  addw.y VF31,VF00,VF12w                       fcand VI01,262143
+  NOP                                          NOP
+  NOP                                          waitq
+  mulq.xyz VF25,VF25,Q                         div Q,VF00w,VF26w
+  addw.z VF26,VF00,VF00w                       NOP
+  mulaw.xyz ACC,VF06,VF00w                     NOP
+  NOP                                          NOP
+  madd.xyz VF27,VF25,VF05                      NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  NOP                                          waitq
+  mulq.xyz VF26,VF26,Q                         NOP
+  mini.xyz VF27,VF27,VF07                      NOP
+  mulaw.xyz ACC,VF06,VF00w                     NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  madd.xyz VF26,VF26,VF05                      NOP
+  sub.xyz VF29,VF27,VF28                       move.xyz VF28,VF27
+  NOP                                          NOP
+  NOP                                          NOP
+  mini.xyz VF26,VF26,VF07                      NOP
+  opmula.xyz ACCxyz,VF29xyz,VF30xyz            NOP
+  opmsub.xyz VF13xyz,VF30xyz,VF29xyz           move.xyz VF30,VF29
+  NOP                                          NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  mulz.w VF14,VF10,VF13z                       NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  mulw.w VF14,VF14,VF06w                       ibeq VI01,VI00,body_inside
+  NOP                                          NOP
+  sub.w VF14,VF00,VF00                         NOP
+body_inside:
+  NOP                                          NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  sub.w VF15,VF06,VF14                         NOP
+  add.w VF16,VF06,VF14                         NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  maxx.w VF15,VF15,VF00x                       NOP
+  maxx.w VF16,VF16,VF00x                       NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  mini.w VF15,VF15,VF06                        sq VF12,0(VI03)
+  mini.w VF16,VF16,VF06                        sq VF31,0(VI04)
+  ftoi4.xyz VF15,VF27                          NOP
+  ftoi4.xyz VF16,VF26                          NOP
+  ftoi0.w VF15,VF15                            isubiu VI06,VI06,1
+  ftoi0.w VF16,VF16                            iaddiu VI05,VI05,1
+  NOP                                          iaddiu VI03,VI03,2
+  NOP                                          iaddiu VI04,VI04,2
+  NOP                                          sq VF15,-1(VI03)
+  NOP                                          sq VF16,-1(VI05)
+  NOP                                          ibne VI06,VI00,body_vertex
+  NOP                                          sq VF15,-1(VI04)
+  NOP                                          xgkick VI09
+  NOP[E]                                       NOP
+  NOP                                          NOP
+  NOP                                          b body
+  NOP                                          NOP
+shadow:
+  NOP                                          xtop VI01
+  NOP                                          lq VF01,60(VI00)
+  NOP                                          lq VF02,61(VI00)
+  NOP                                          lq VF03,62(VI00)
+  NOP                                          lq VF04,63(VI00)
+  NOP                                          lq VF05,64(VI00)
+  NOP                                          lq VF06,65(VI00)
+  NOP                                          lq VF07,66(VI00)
+  NOP                                          ilw.x VI06,0(VI01)
+  NOP                                          lq VF12,3(VI01)
+  NOP                                          iaddiu VI02,VI01,4
+  NOP                                          iadd VI07,VI06,VI06
+  NOP                                          iadd VI08,VI07,VI07
+  NOP                                          iadd VI03,VI02,VI08
+  NOP                                          iadd VI09,VI03,VI00
+  NOP                                          sqi VF12,(VI03++)
+  NOP                                          fcset 0
+shadow_vertex:
+  NOP                                          lq VF10,0(VI02)
+  NOP                                          lq VF11,1(VI02)
+  NOP                                          ilw.x VI10,3(VI02)
+  NOP                                          ilw.y VI11,3(VI02)
+  itof12.xyzw VF10,VF10                        iaddiu VI02,VI02,4
+  itof12.xyzw VF11,VF11                        lq VF13,0(VI10)
+  NOP                                          lq VF14,1(VI10)
+  NOP                                          lq VF15,2(VI10)
+  NOP                                          lq VF16,3(VI10)
+  mulax.xyz ACC,VF13,VF10x                     lq VF17,0(VI11)
+  madday.xyz ACC,VF14,VF10y                    lq VF18,1(VI11)
+  maddaz.xyz ACC,VF15,VF10z                    lq VF19,2(VI11)
+  maddw.xyz VF21,VF16,VF00w                    lq VF20,3(VI11)
+  mul.w VF14,VF10,VF10                         NOP
+  mulax.xyz ACC,VF17,VF10x                     NOP
+  madday.xyz ACC,VF18,VF10y                    NOP
+  maddaz.xyz ACC,VF19,VF10z                    NOP
+  maddw.xyz VF23,VF20,VF00w                    NOP
+  mulw.w VF14,VF14,VF06w                       NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  sub.xyz VF23,VF23,VF21                       NOP
+  mulaw.xyz ACC,VF21,VF00w                     NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  maddw.xyz VF21,VF23,VF11w                    NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  mulax.xyzw ACC,VF01,VF21x                    NOP
+  madday.xyzw ACC,VF02,VF21y                   NOP
+  maddaz.xyzw ACC,VF03,VF21z                   NOP
+  maddw.xyzw VF25,VF04,VF00w                   NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  clipw.xyz VF25xyz,VF25w                      div Q,VF00w,VF25w
+  addw.z VF25,VF00,VF00w                       NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  mulaw.xyz ACC,VF06,VF00w                     NOP
+  NOP                                          fcand VI01,262143
+  NOP                                          waitq
+  mulq.xyz VF25,VF25,Q                         ibeq VI01,VI00,shadow_inside
+  NOP                                          NOP
+  sub.w VF14,VF00,VF00                         NOP
+shadow_inside:
+  NOP                                          NOP
+  NOP                                          NOP
+  madd.xyz VF27,VF25,VF05                      NOP
+  sub.w VF15,VF06,VF14                         NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  mini.xyz VF27,VF27,VF07                      NOP
+  maxx.w VF15,VF15,VF00x                       NOP
+  NOP                                          NOP
+  NOP                                          NOP
+  ftoi4.xyz VF15,VF27                          NOP
+  ftoi0.w VF15,VF15                            isubiu VI06,VI06,1
+  NOP                                          iaddiu VI03,VI03,1
+  NOP                                          NOP
+  NOP                                          ibne VI06,VI00,shadow_vertex
+  NOP                                          sq VF15,-1(VI03)
+  NOP                                          xgkick VI09
+  NOP[E]                                       NOP
+  NOP                                          NOP
+  NOP                                          b shadow
+  NOP                                          NOP
+.align 4
