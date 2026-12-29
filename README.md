@@ -80,3 +80,7 @@ MIT, see [LICENSE](LICENSE). A game built with it links [ps2sdk](https://github.
 
 This is an independent homebrew project. PlayStation and PlayStation 2 are trademarks of Sony Interactive Entertainment,
 which has no relation with it. It contains no Sony code or SDK.
+
+## Author
+
+Daniel Noé, [youtube.com/@danielnuld](https://www.youtube.com/@danielnuld).
