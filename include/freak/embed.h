@@ -3,6 +3,7 @@
 #define FREAK_EMBED_H
 
 #include "freak/gfx.h"
+#include <stddef.h>
 
 /* At file scope: FK_EMBED(ground, "ground.tex"); gives const u8 ground[] and ground_end[]. The 64-byte alignment is for
    the DMA. */

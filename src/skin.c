@@ -194,7 +194,7 @@ void fk_skin_pull(float metres, FkVec3 body)
 {
     enum { OFFSET_ADDRESS = 65 };
     if (pass != SKIN_BODY || !packet_has_room(256)) return;
-    float distance = view_depth(body);
+    float distance           = view_depth(body);
     float far_away           = distance > .6f ? distance : .6f;
     float near_by            = far_away > metres + .5f ? far_away - metres : far_away;
     float pull               = view.depth_scale * metres / (far_away * near_by);

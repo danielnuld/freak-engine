@@ -24,7 +24,7 @@ typedef struct {
     FkMat4 view_projection;
     FkMat4 shadow; /* flattens onto y = 0 first */
     FkVec3 eye;
-    float slope_x, slope_y; /* half the width and height seen at one metre */
+    float slope_x, slope_y;          /* half the width and height seen at one metre */
     float depth_offset, depth_scale; /* depth = offset + scale / w */
     float focal;                     /* pixels */
 } View;
