@@ -24,6 +24,7 @@ typedef struct {
     FkMat4 view_projection;
     FkMat4 shadow; /* flattens onto y = 0 first */
     FkVec3 eye;
+    float slope_x, slope_y; /* half the width and height seen at one metre */
     float depth_offset, depth_scale; /* depth = offset + scale / w */
     float focal;                     /* pixels */
 } View;
@@ -60,6 +61,7 @@ int texture_width(int id);
 int texture_height(int id);
 
 /* world.c */
+float view_depth(FkVec3 point);
 void world_emit(const FkVertex *vertices, int count, int textured, int blended);
 
 /* skin.c */

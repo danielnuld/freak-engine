@@ -27,6 +27,7 @@ extern Packet packet;
 #define REG_ST    2ull
 #define REG_XYZ2  5ull
 
+#define PRIM_LINE     1
 #define PRIM_TRIANGLE 3
 #define PRIM_FAN      5
 #define PRIM_SPRITE   6

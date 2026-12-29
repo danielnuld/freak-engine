@@ -81,8 +81,10 @@ void fk_camera_set(const FkCamera *camera)
         m[column * 4 + 2] = w - (column == 3 ? 2 * NEAR_PLANE : 0);
         m[column * 4 + 3] = w;
     }
-    view.eye   = camera->eye;
-    view.focal = zoom * screen.height / 2;
+    view.eye     = camera->eye;
+    view.focal   = zoom * screen.height / 2;
+    view.slope_x = shape / zoom;
+    view.slope_y = 1 / zoom;
     set_shadow_matrix();
 
     float closest = screen.copies_out ? NEAR_PLANE : .5f;
@@ -91,10 +93,35 @@ void fk_camera_set(const FkCamera *camera)
     view.depth_offset = -view.depth_scale / FAR_PLANE;
 }
 
+/* Metres in front of the camera. */
+float view_depth(FkVec3 p)
+{
+    const float *m = view.view_projection.m;
+    return m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+}
+
+/* side: distance from the axis of the view. slope: half of what is seen at one metre. */
+static int is_inside(float side, float depth, float slope, float radius)
+{
+    return fabsf(side) <= depth * slope + radius * sqrtf(1 + slope * slope);
+}
+
+int fk_sphere_is_visible(FkVec3 centre, float radius)
+{
+    float depth = view_depth(centre);
+    if (depth < -radius) return 0;
+    const float *m = view.view_projection.m;
+    float to_x     = GUARD_BAND / (screen.width / 2) * view.slope_x;
+    float to_y     = GUARD_BAND / (screen.height / 2) * view.slope_y;
+    float x        = (m[0] * centre.x + m[4] * centre.y + m[8] * centre.z + m[12]) * to_x;
+    float y        = (m[1] * centre.x + m[5] * centre.y + m[9] * centre.z + m[13]) * to_y;
+    return is_inside(x, depth, view.slope_x, radius) && is_inside(y, depth, view.slope_y, radius);
+}
+
 int fk_project(FkVec3 p, float *x, float *y)
 {
     const float *m = view.view_projection.m;
-    float w        = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+    float w        = view_depth(p);
     if (w < NEAR_PLANE) return 0;
     float scale  = GUARD_BAND / w;
     float squash = (float)FK_SCREEN_HEIGHT / screen.height;
@@ -361,4 +388,54 @@ void fk_draw_ribbon(FkVec3 a, FkVec3 b, float width_a, float width_b, FkColor co
     FkVertex b1             = {b.x + side.x * width_b, b.y + side.y * width_b, b.z + side.z * width_b, color_b, 1, 1};
     const FkVertex strip[6] = {a0, a1, b1, a0, b1, b0};
     fk_draw_triangles(strip, 2, FK_NO_TEXTURE, FK_BLEND);
+}
+
+/* ---- lines ---- */
+
+typedef struct {
+    u64 position;
+    int visible;
+} LinePoint;
+
+/* The projection takes three points at a time; the last group repeats its final point. */
+static void project_line_points(const FkVec3 *points, int count, LinePoint *out)
+{
+    static Triangle group;
+    load_projection();
+    for (int first = 0; first < count; first += 3) {
+        for (int i = 0; i < 3; i++) {
+            const FkVec3 *p  = &points[first + i < count ? first + i : count - 1];
+            group.clip[i][0] = p->x;
+            group.clip[i][1] = p->y;
+            group.clip[i][2] = p->z;
+        }
+        u32 flags = project_triangle(&group);
+        for (int i = 0; i < 3 && first + i < count; i++) {
+            const int *pixel        = group.pixel[i];
+            out[first + i].visible  = !(flags >> (12 - 6 * i) & 63);
+            out[first + i].position = (u64)(u32)(pixel[0] | pixel[1] << 16) | (u64)(u32)pixel[2] << 32;
+        }
+    }
+}
+
+void fk_draw_lines(const FkVec3 *points, int point_count, const u16 (*pairs)[2], int pair_count, FkColor color)
+{
+    static LinePoint projected[FK_MAX_LINE_POINTS];
+    if (point_count < 1 || point_count > FK_MAX_LINE_POINTS || !packet_has_room(pair_count * 16 + 256)) return;
+    project_line_points(points, point_count, projected);
+    packet_open();
+    packet_registers(2);
+    packet_register(GS_PRIM, PRIM_LINE | PRIM_ALPHA);
+    packet_register(GS_RGBAQ, color);
+    packet_list_open(REG_XYZ2 | REG_XYZ2 << 4, 2);
+    int drawn = 0;
+    for (int i = 0; i < pair_count; i++) {
+        const LinePoint *a = &projected[pairs[i][0]], *b = &projected[pairs[i][1]];
+        if (!a->visible || !b->visible) continue;
+        *packet.cursor++ = a->position;
+        *packet.cursor++ = b->position;
+        drawn++;
+    }
+    packet_list_close(drawn);
+    packet_close();
 }

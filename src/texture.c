@@ -17,6 +17,8 @@ typedef struct {
 
 static Slot slots[FK_MAX_TEXTURES];
 static int slot_count;
+static u32 palettes[FK_MAX_PALETTES];
+static int palette_count;
 static u32 vram_first, vram_next;
 
 static int log2_of(int value)
@@ -80,7 +82,7 @@ void texture_memory_pin(void)
 void fk_texture_free_all(void)
 {
     vram_next  = vram_first;
-    slot_count = 0;
+    slot_count = palette_count = 0;
 }
 
 u32 fk_texture_free_bytes(void)
@@ -161,8 +163,8 @@ static void upload_mips(Slot *slot)
 int fk_texture_create(const FkTexture *texture)
 {
     if (slot_count == FK_MAX_TEXTURES) return FK_NO_TEXTURE;
-    Slot *slot   = &slots[slot_count];
-    slot->source = *texture;
+    Slot *slot = &slots[slot_count];
+    *slot      = (Slot){.source = *texture};
     if (slot->source.mip_levels > FK_MAX_MIPS) slot->source.mip_levels = FK_MAX_MIPS;
 
     slot->address = texture_reserve(texture_footprint(texture->width, texture->height, texture->bits));
@@ -172,14 +174,44 @@ int fk_texture_create(const FkTexture *texture)
         if (!slot->palette) return FK_NO_TEXTURE;
         upload_palette(slot, texture->palette, 0);
     }
-    texture_upload(slot->address, texture->pixels, texture->width, texture->height, texture->bits, 0);
-    upload_mips(slot);
+    if (texture->pixels) {
+        texture_upload(slot->address, texture->pixels, texture->width, texture->height, texture->bits, 0);
+        upload_mips(slot);
+    }
     return slot_count++;
 }
 
 void fk_texture_set_palette(int id, const void *palette)
 {
     if (id >= 0 && id < slot_count) upload_palette(&slots[id], palette, 1);
+}
+
+void fk_texture_set_pixels(int id, const void *pixels, int changes)
+{
+    if (id < 0 || id >= slot_count) return;
+    const FkTexture *source = &slots[id].source;
+    texture_upload(slots[id].address, pixels, source->width, source->height, source->bits, changes);
+}
+
+int fk_palette_create(const void *colors)
+{
+    if (palette_count == FK_MAX_PALETTES) return FK_NO_TEXTURE;
+    u32 address = texture_reserve(1024);
+    if (!address) return FK_NO_TEXTURE;
+    palettes[palette_count] = address;
+    fk_palette_set(palette_count++, colors);
+    return palette_count - 1;
+}
+
+/* Copied: palettes are small and games build them on the fly. */
+void fk_palette_set(int palette, const void *colors)
+{
+    if (palette >= 0 && palette < FK_MAX_PALETTES) texture_upload(palettes[palette], colors, 16, 16, 32, 1);
+}
+
+void fk_texture_use_palette(int id, int palette)
+{
+    if (id >= 0 && id < slot_count && palette >= 0 && palette < palette_count) slots[id].palette = palettes[palette];
 }
 
 u64 texture_tex0(u32 address, u32 palette, int width, int height, int bits, int replaces)

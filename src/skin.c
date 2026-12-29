@@ -130,28 +130,27 @@ static void send_stream(const FkSkinMesh *mesh)
     triangle_count += mesh->triangles;
 }
 
-static int can_draw(const FkSkinMesh *mesh, int bone_count)
+/* ---- drawing ---- */
+
+typedef enum { SKIN_CLOSED, SKIN_BODY, SKIN_SHADOW } SkinPass;
+static SkinPass pass = SKIN_CLOSED;
+
+static int can_start(int bone_count)
 {
-    return mesh->quadwords && bone_count <= FK_MAX_BONES && packet_has_room(SETUP_QUADWORDS * 16 + 512);
+    return bone_count <= FK_MAX_BONES && packet_has_room(SETUP_QUADWORDS * 16 + 512);
 }
 
-void fk_draw_skinned(const FkSkinMesh *mesh, int texture, const FkMat4 *bones, int bone_count, float outline)
+void fk_skin_begin(const FkMat4 *bones, int bone_count, float outline)
 {
-    if (texture == FK_NO_TEXTURE || !can_draw(mesh, bone_count)) return;
-    packet_open();
-    packet_registers(4);
-    packet_register(GS_TEX0_1, texture_tex0_of(texture));
-    packet_register(GS_TEX1_1, 1 << 5 | 1 << 6);
-    packet_register(GS_CLAMP_1, 5);
-    packet_register(GS_RGBAQ, OUTLINE_COLOR | 0x3f800000ull << 32);
-    packet_close();
+    if (!can_start(bone_count)) return;
+    pass = SKIN_BODY;
     start_program(bones, bone_count, ENTRY_BODY, outline > 0 ? outline : NO_OUTLINE);
-    send_stream(mesh);
 }
 
-void fk_draw_skinned_shadow(const FkSkinMesh *mesh, const FkMat4 *bones, int bone_count)
+void fk_skin_shadow_begin(const FkMat4 *bones, int bone_count)
 {
-    if (!can_draw(mesh, bone_count)) return;
+    if (!can_start(bone_count)) return;
+    pass = SKIN_SHADOW;
     packet_open();
     packet_registers(5);
     packet_register(GS_TEST_1, gs_test(1, 0, 1));
@@ -161,6 +160,61 @@ void fk_draw_skinned_shadow(const FkSkinMesh *mesh, const FkMat4 *bones, int bon
     packet_register(GS_TEXFLUSH, 0);
     packet_close();
     start_program(bones, bone_count, ENTRY_SHADOW, 0);
+}
+
+static void set_texture(int texture)
+{
+    packet_open();
+    packet_registers(4);
+    packet_register(GS_TEX0_1, texture_tex0_of(texture));
+    packet_register(GS_TEX1_1, 1 << 5 | 1 << 6);
+    packet_register(GS_CLAMP_1, 5);
+    packet_register(GS_RGBAQ, OUTLINE_COLOR | 0x3f800000ull << 32);
+    packet_close();
+}
+
+void fk_skin_draw(const FkSkinMesh *mesh, int texture)
+{
+    if (pass == SKIN_CLOSED || !mesh->quadwords || !packet_has_room(256)) return;
+    if (pass == SKIN_BODY) {
+        if (texture == FK_NO_TEXTURE) return;
+        set_texture(texture);
+    }
     send_stream(mesh);
-    set_default_state(1);
+}
+
+void fk_skin_end(void)
+{
+    if (pass == SKIN_SHADOW) set_default_state(1);
+    pass = SKIN_CLOSED;
+}
+
+/* Rewrites the second quadword of the constants: with it goes the offset of the depth. */
+void fk_skin_pull(float metres, FkVec3 body)
+{
+    enum { OFFSET_ADDRESS = 65 };
+    if (pass != SKIN_BODY || !packet_has_room(256)) return;
+    float distance = view_depth(body);
+    float far_away           = distance > .6f ? distance : .6f;
+    float near_by            = far_away > metres + .5f ? far_away - metres : far_away;
+    float pull               = view.depth_scale * metres / (far_away * near_by);
+    packet.cursor[0]         = 1 | TAG_CNT;
+    packet.cursor[1]         = VIF_FLUSH | (u64)VIF_UNPACK_V4_32(OFFSET_ADDRESS, 1) << 32;
+    const float constants[4] = {GS_CENTER, GS_CENTER, (view.depth_offset + pull + (metres > 0)) / 16, 32768};
+    memcpy(packet.cursor + 2, constants, sizeof constants);
+    packet.cursor += 4;
+}
+
+void fk_draw_skinned(const FkSkinMesh *mesh, int texture, const FkMat4 *bones, int bone_count, float outline)
+{
+    fk_skin_begin(bones, bone_count, outline);
+    fk_skin_draw(mesh, texture);
+    fk_skin_end();
+}
+
+void fk_draw_skinned_shadow(const FkSkinMesh *mesh, const FkMat4 *bones, int bone_count)
+{
+    fk_skin_shadow_begin(bones, bone_count);
+    fk_skin_draw(mesh, FK_NO_TEXTURE);
+    fk_skin_end();
 }

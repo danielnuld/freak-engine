@@ -92,6 +92,11 @@ void set_default_state(int writes_depth)
     packet_close();
 }
 
+void fk_depth_write(int enabled)
+{
+    set_default_state(enabled);
+}
+
 /* ---- modes ---- */
 
 static void wait_for_drawing(void)

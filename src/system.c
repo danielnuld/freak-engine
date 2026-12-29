@@ -5,8 +5,6 @@
 #include <sifrpc.h>
 #include <string.h>
 
-#define EE_CLOCK 294912000.f
-
 static int from_disc;
 
 void fk_system_init(int argc, char **argv)
@@ -26,11 +24,16 @@ int fk_system_from_disc(void)
     return from_disc;
 }
 
+unsigned fk_system_cycles(void)
+{
+    return clock_cycles();
+}
+
 float fk_system_frame_time(float limit)
 {
     static u32 previous;
     u32 now       = clock_cycles();
-    float seconds = previous ? (now - previous) / EE_CLOCK : 0;
+    float seconds = previous ? (now - previous) / (float)FK_CYCLES_PER_SECOND : 0;
     previous      = now;
     return seconds < limit ? seconds : limit;
 }

@@ -27,7 +27,7 @@ int main(void)
     assert(fk_quality_level() == 0);
 
     run(100, 1.5f);
-    assert(fk_quality_level() == MAX_LEVEL && fk_quality_smoothness() < 100);
+    assert(fk_quality_level() == MAX_LEVEL && fk_quality_smoothness() < 100 && fk_quality_worst() > 1);
 
     /* A scene that only fits with less detail: going back up must get rarer and rarer. */
     int changes = 0, previous = fk_quality_level();

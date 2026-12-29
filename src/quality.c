@@ -16,6 +16,7 @@ static struct {
     int frames, late;
     int strain, calm;
     int since_change, wait;
+    float worst;
 } governor = {.wait = FIRST_WAIT, .since_change = 999};
 
 static void change_level(int step)
@@ -32,6 +33,7 @@ void quality_step(float frame_load)
     int is_late = frame_load > 1;
     governor.frames++;
     governor.late += is_late;
+    if (frame_load > governor.worst) governor.worst = frame_load;
     governor.since_change++;
     if (frame_load > HEAVY)
         governor.strain += 1 + is_late;
@@ -58,8 +60,14 @@ int fk_quality_smoothness(void)
     return 100 - (governor.late * 100 + governor.frames - 1) / governor.frames;
 }
 
+float fk_quality_worst(void)
+{
+    return governor.worst;
+}
+
 void fk_quality_reset(void)
 {
+    governor.worst  = 0;
     governor.frames = governor.late = 0;
     governor.wait                   = FIRST_WAIT;
 }
